@@ -94,6 +94,16 @@ python -m phykit plot --kind discharge --u0 10 --resistance 1000 --capacitance 0
 | ![v-t 图](examples/vt.svg) | ![斜抛轨迹](examples/projectile.svg) |
 | ![正弦图像](examples/sine.svg) | ![电容放电](examples/rc_discharge.svg) |
 
+每个子命令都支持 `--json`，输出一行合法 JSON，键名为英文并带单位后缀，数值保留原始浮点精度（文本输出仍按 4 位有效数字）：
+
+```bash
+python -m phykit ohm --voltage 12 --resistance 4 --json
+# {"command": "ohm", "result": {"current_A": 3.0}}
+
+python -m phykit collision --m1 2 --v1 3 --m2 1 --v2 0 --json
+# {"command": "collision", "result": {"v1_after_mps": 1.0, "v2_after_mps": 4.0}}
+```
+
 ## 模块 / Modules
 
 | 模块 | 内容 |

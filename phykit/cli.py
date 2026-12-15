@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 from . import circuits, electromagnetism, energy, gas, kinematics, magnetism, plot
@@ -132,132 +133,209 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--height", type=int, default=plot.DEFAULT_HEIGHT, help="画布高度（像素）")
     p.add_argument("--out", help="输出 SVG 文件路径，省略则打印到标准输出")
 
+    # 每个子命令都支持 --json：只输出一行 JSON，键名为英文并带单位后缀
+    for action in sub.choices.values():
+        action.add_argument(
+            "--json",
+            action="store_true",
+            help="只输出一行 JSON（英文键名，带单位后缀，保留原始精度）",
+        )
+
     return parser
+
+
+def _plot_svg(args: argparse.Namespace) -> str:
+    """按 ``--kind`` 画出对应的 SVG 文本。"""
+    if args.kind == "vt":
+        _require(args, ["v0", "a", "t"])
+        return plot.velocity_time_svg(
+            args.v0, args.a, args.t, width=args.width, height=args.height
+        )
+    if args.kind == "xt":
+        _require(args, ["v0", "a", "t"])
+        return plot.displacement_time_svg(
+            args.v0, args.a, args.t, width=args.width, height=args.height
+        )
+    if args.kind == "projectile":
+        _require(args, ["v0", "angle"])
+        return plot.projectile_svg(
+            args.v0, args.angle, width=args.width, height=args.height
+        )
+    if args.kind == "sine":
+        _require(args, ["amplitude", "frequency"])
+        return plot.sine_wave_svg(
+            args.amplitude,
+            args.frequency,
+            phase_deg=args.phase,
+            width=args.width,
+            height=args.height,
+        )
+    _require(args, ["u0", "resistance", "capacitance"])
+    return plot.capacitor_discharge_svg(
+        args.u0,
+        args.resistance,
+        args.capacitance,
+        width=args.width,
+        height=args.height,
+    )
+
+
+def _results(cmd: str, args: argparse.Namespace) -> dict[str, float]:
+    """子命令算出的数值，键名为英文并带单位后缀。"""
+    if cmd == "free-fall":
+        return {
+            "time_s": kinematics.free_fall_time(args.height),
+            "speed_mps": kinematics.free_fall_speed(args.height),
+        }
+    if cmd == "uniform":
+        return {
+            "velocity_mps": kinematics.final_velocity(args.v0, args.a, args.t),
+            "displacement_m": kinematics.displacement(args.v0, args.a, args.t),
+        }
+    if cmd == "projectile":
+        return {
+            "range_m": kinematics.projectile_range(args.v0, args.angle),
+            "height_m": kinematics.projectile_max_height(args.v0, args.angle),
+            "flight_time_s": kinematics.projectile_flight_time(args.v0, args.angle),
+        }
+    if cmd == "ohm":
+        return {"current_A": circuits.current(args.voltage, args.resistance)}
+    if cmd == "power":
+        return {"power_W": circuits.power(voltage=args.voltage, resistance_=args.resistance)}
+    if cmd == "resistors":
+        if args.mode == "series":
+            return {"resistance_ohm": circuits.series_resistance(*args.values)}
+        return {"resistance_ohm": circuits.parallel_resistance(*args.values)}
+    if cmd == "coulomb":
+        return {
+            "force_N": electromagnetism.coulomb_force(args.q1, args.q2, args.distance)
+        }
+    if cmd == "efield":
+        return {
+            "field_N_per_C": electromagnetism.electric_field_point_charge(
+                args.charge, args.distance
+            )
+        }
+    if cmd == "capacitor":
+        return {
+            "capacitance_F": electromagnetism.parallel_plate_capacitance(
+                args.area, args.distance, args.epsilon_r
+            )
+        }
+    if cmd == "ke":
+        return {"energy_J": energy.kinetic_energy(args.mass, args.velocity)}
+    if cmd == "pe":
+        return {
+            "energy_J": energy.gravitational_potential_energy(args.mass, args.height)
+        }
+    if cmd == "ampere":
+        return {
+            "force_N": magnetism.ampere_force(args.b, args.current, args.length, args.theta)
+        }
+    if cmd == "lorentz":
+        return {
+            "force_N": magnetism.lorentz_force(args.charge, args.velocity, args.b, args.theta)
+        }
+    if cmd == "faraday":
+        return {
+            "emf_V": magnetism.faraday_emf(args.turns, args.delta_flux, args.delta_t)
+        }
+    if cmd == "boyle":
+        return {"pressure_Pa": gas.boyle_pressure(args.p1, args.v1, args.v2)}
+    if cmd == "ideal-gas":
+        return {
+            "amount_mol": gas.ideal_gas_moles(args.pressure, args.volume, args.temperature)
+        }
+    if cmd == "collision":
+        if args.type == "elastic":
+            v1, v2 = energy.elastic_collision_1d(args.m1, args.v1, args.m2, args.v2)
+            return {"v1_after_mps": v1, "v2_after_mps": v2}
+        return {
+            "velocity_mps": energy.inelastic_collision_1d(args.m1, args.v1, args.m2, args.v2),
+            "energy_lost_J": energy.energy_lost_in_inelastic_collision(
+                args.m1, args.v1, args.m2, args.v2
+            ),
+        }
+    raise ValueError(f"未知子命令：{cmd}")  # pragma: no cover - argparse 已保证子命令有效
+
+
+def _print_text(cmd: str, args: argparse.Namespace, values: dict[str, float]) -> None:
+    """按原来的中文格式打印结果（4 位有效数字）。"""
+    if cmd == "free-fall":
+        print("落地时间 t =", _fmt(values["time_s"], "s"))
+        print("落地速度 v =", _fmt(values["speed_mps"], "m/s"))
+    elif cmd == "uniform":
+        print("末速度 v =", _fmt(values["velocity_mps"], "m/s"))
+        print("位移   x =", _fmt(values["displacement_m"], "m"))
+    elif cmd == "projectile":
+        print("射程   x =", _fmt(values["range_m"], "m"))
+        print("最大高度 H =", _fmt(values["height_m"], "m"))
+        print("飞行时间 T =", _fmt(values["flight_time_s"], "s"))
+    elif cmd == "ohm":
+        print("电流 I =", _fmt(values["current_A"], "A"))
+    elif cmd == "power":
+        print("功率 P =", _fmt(values["power_W"], "W"))
+    elif cmd == "resistors":
+        label = "串联等效电阻" if args.mode == "series" else "并联等效电阻"
+        print(label, "R =", _fmt(values["resistance_ohm"], "Ω"))
+    elif cmd == "coulomb":
+        print("库仑力 F =", _fmt(values["force_N"], "N"))
+    elif cmd == "efield":
+        print("电场强度 E =", _fmt(values["field_N_per_C"], "N/C"))
+    elif cmd == "capacitor":
+        print("电容 C =", _fmt(values["capacitance_F"], "F"))
+    elif cmd == "ke":
+        print("动能 Ek =", _fmt(values["energy_J"], "J"))
+    elif cmd == "pe":
+        print("重力势能 Ep =", _fmt(values["energy_J"], "J"))
+    elif cmd == "ampere":
+        print("安培力 F =", _fmt(values["force_N"], "N"))
+    elif cmd == "lorentz":
+        print("洛伦兹力 F =", _fmt(values["force_N"], "N"))
+    elif cmd == "faraday":
+        print("感应电动势 E =", _fmt(values["emf_V"], "V"))
+    elif cmd == "boyle":
+        print("末态压强 p2 =", _fmt(values["pressure_Pa"], "Pa"))
+    elif cmd == "ideal-gas":
+        print("物质的量 n =", _fmt(values["amount_mol"], "mol"))
+    elif args.type == "elastic":
+        print("碰后 v1' =", _fmt(values["v1_after_mps"], "m/s"))
+        print("碰后 v2' =", _fmt(values["v2_after_mps"], "m/s"))
+    else:
+        print("共同速度 v =", _fmt(values["velocity_mps"], "m/s"))
+        print("损失机械能 ΔE =", _fmt(values["energy_lost_J"], "J"))
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     cmd = args.command
 
-    if cmd == "free-fall":
-        print("落地时间 t =", _fmt(kinematics.free_fall_time(args.height), "s"))
-        print("落地速度 v =", _fmt(kinematics.free_fall_speed(args.height), "m/s"))
-    elif cmd == "uniform":
-        print("末速度 v =", _fmt(kinematics.final_velocity(args.v0, args.a, args.t), "m/s"))
-        print("位移   x =", _fmt(kinematics.displacement(args.v0, args.a, args.t), "m"))
-    elif cmd == "projectile":
-        print("射程   x =", _fmt(kinematics.projectile_range(args.v0, args.angle), "m"))
-        print("最大高度 H =", _fmt(kinematics.projectile_max_height(args.v0, args.angle), "m"))
-        print("飞行时间 T =", _fmt(kinematics.projectile_flight_time(args.v0, args.angle), "s"))
-    elif cmd == "ohm":
-        print("电流 I =", _fmt(circuits.current(args.voltage, args.resistance), "A"))
-    elif cmd == "power":
-        print("功率 P =", _fmt(circuits.power(voltage=args.voltage, resistance_=args.resistance), "W"))
-    elif cmd == "resistors":
-        if args.mode == "series":
-            print("串联等效电阻 R =", _fmt(circuits.series_resistance(*args.values), "Ω"))
-        else:
-            print("并联等效电阻 R =", _fmt(circuits.parallel_resistance(*args.values), "Ω"))
-    elif cmd == "coulomb":
-        print(
-            "库仑力 F =",
-            _fmt(electromagnetism.coulomb_force(args.q1, args.q2, args.distance), "N"),
-        )
-    elif cmd == "efield":
-        print(
-            "电场强度 E =",
-            _fmt(electromagnetism.electric_field_point_charge(args.charge, args.distance), "N/C"),
-        )
-    elif cmd == "capacitor":
-        c = electromagnetism.parallel_plate_capacitance(
-            args.area, args.distance, args.epsilon_r
-        )
-        print("电容 C =", _fmt(c, "F"))
-    elif cmd == "ke":
-        print("动能 Ek =", _fmt(energy.kinetic_energy(args.mass, args.velocity), "J"))
-    elif cmd == "pe":
-        print("重力势能 Ep =", _fmt(energy.gravitational_potential_energy(args.mass, args.height), "J"))
-    elif cmd == "collision":
-        if args.type == "elastic":
-            v1, v2 = energy.elastic_collision_1d(args.m1, args.v1, args.m2, args.v2)
-            print("碰后 v1' =", _fmt(v1, "m/s"))
-            print("碰后 v2' =", _fmt(v2, "m/s"))
-        else:
-            v = energy.inelastic_collision_1d(args.m1, args.v1, args.m2, args.v2)
-            lost = energy.energy_lost_in_inelastic_collision(args.m1, args.v1, args.m2, args.v2)
-            print("共同速度 v =", _fmt(v, "m/s"))
-            print("损失机械能 ΔE =", _fmt(lost, "J"))
-    elif cmd == "ampere":
-        print(
-            "安培力 F =",
-            _fmt(
-                magnetism.ampere_force(args.b, args.current, args.length, args.theta),
-                "N",
-            ),
-        )
-    elif cmd == "lorentz":
-        print(
-            "洛伦兹力 F =",
-            _fmt(magnetism.lorentz_force(args.charge, args.velocity, args.b, args.theta), "N"),
-        )
-    elif cmd == "faraday":
-        print(
-            "感应电动势 E =",
-            _fmt(magnetism.faraday_emf(args.turns, args.delta_flux, args.delta_t), "V"),
-        )
-    elif cmd == "boyle":
-        print("末态压强 p2 =", _fmt(gas.boyle_pressure(args.p1, args.v1, args.v2), "Pa"))
-    elif cmd == "ideal-gas":
-        print(
-            "物质的量 n =",
-            _fmt(gas.ideal_gas_moles(args.pressure, args.volume, args.temperature), "mol"),
-        )
-    elif cmd == "plot":
-        kind = args.kind
+    if cmd == "plot":
         try:
-            if kind == "vt":
-                _require(args, ["v0", "a", "t"])
-                svg = plot.velocity_time_svg(
-                    args.v0, args.a, args.t, width=args.width, height=args.height
-                )
-            elif kind == "xt":
-                _require(args, ["v0", "a", "t"])
-                svg = plot.displacement_time_svg(
-                    args.v0, args.a, args.t, width=args.width, height=args.height
-                )
-            elif kind == "projectile":
-                _require(args, ["v0", "angle"])
-                svg = plot.projectile_svg(
-                    args.v0, args.angle, width=args.width, height=args.height
-                )
-            elif kind == "sine":
-                _require(args, ["amplitude", "frequency"])
-                svg = plot.sine_wave_svg(
-                    args.amplitude,
-                    args.frequency,
-                    phase_deg=args.phase,
-                    width=args.width,
-                    height=args.height,
-                )
-            else:  # discharge
-                _require(args, ["u0", "resistance", "capacitance"])
-                svg = plot.capacitor_discharge_svg(
-                    args.u0,
-                    args.resistance,
-                    args.capacitance,
-                    width=args.width,
-                    height=args.height,
-                )
+            svg = _plot_svg(args)
         except ValueError as exc:
             print(f"参数错误：{exc}", file=sys.stderr)
             return 2
+        if args.json:
+            # 图形本身就是结果，SVG 文本照样放进 JSON
+            print(json.dumps({"command": cmd, "result": {"svg": svg}}, ensure_ascii=False))
+            return 0
         if args.out:
             print("已写入", plot.write_svg(args.out, svg))
         else:
             print(svg)
-    else:  # pragma: no cover - argparse 已保证子命令有效
-        print(f"未知子命令：{cmd}", file=sys.stderr)
+        return 0
+
+    try:
+        values = _results(cmd, args)
+    except ValueError as exc:
+        print(f"参数错误：{exc}", file=sys.stderr)
         return 2
+    if args.json:
+        # 一行 JSON，浮点数原样保留，供脚本直接解析
+        print(json.dumps({"command": cmd, "result": values}, ensure_ascii=False))
+    else:
+        _print_text(cmd, args, values)
     return 0
 
 
