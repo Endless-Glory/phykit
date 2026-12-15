@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from . import circuits, electromagnetism, energy, gas, kinematics, magnetism, plot
+from . import circuits, electromagnetism, energy, gas, kinematics, magnetism, optics, plot
 
 
 def _fmt(value: float, unit: str = "") -> str:
@@ -23,7 +23,7 @@ def _require(args: argparse.Namespace, names: list[str]) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="phykit",
-        description="高中物理常用计算工具箱（运动学 / 电路 / 能量与动量 / 静电场 / 磁场 / 气体 / 可视化）",
+        description="高中物理常用计算工具箱（运动学 / 电路 / 能量与动量 / 静电场 / 磁场 / 气体 / 光学 / 可视化）",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -111,6 +111,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pressure", type=float, required=True, help="压强 p (Pa)")
     p.add_argument("--volume", type=float, required=True, help="体积 V (m^3)")
     p.add_argument("--temperature", type=float, required=True, help="温度 T (K，开尔文)")
+
+    p = sub.add_parser("snell", help="折射定律 n1·sinθ1 = n2·sinθ2，求折射角")
+    p.add_argument("--n1", type=float, required=True, help="入射介质折射率 n1（无量纲）")
+    p.add_argument("--theta", type=float, required=True, help="入射角 θ1 (度)")
+    p.add_argument("--n2", type=float, required=True, help="折射介质折射率 n2（无量纲）")
+
+    p = sub.add_parser("lens", help="薄透镜成像：像距与放大率")
+    p.add_argument("--f", type=float, required=True, help="焦距 f (m)，凸透镜为正、凹透镜为负")
+    p.add_argument("--u", type=float, required=True, help="物距 u (m)")
 
     p = sub.add_parser("plot", help="把物理过程画成 SVG 图")
     p.add_argument(
@@ -246,6 +255,13 @@ def _results(cmd: str, args: argparse.Namespace) -> dict[str, float]:
         return {
             "amount_mol": gas.ideal_gas_moles(args.pressure, args.volume, args.temperature)
         }
+    if cmd == "snell":
+        return {"angle2_deg": optics.snell_refraction_angle(args.n1, args.theta, args.n2)}
+    if cmd == "lens":
+        return {
+            "image_distance_m": optics.lens_image_distance(args.f, args.u),
+            "magnification": optics.lens_magnification(args.f, args.u),
+        }
     if cmd == "collision":
         if args.type == "elastic":
             v1, v2 = energy.elastic_collision_1d(args.m1, args.v1, args.m2, args.v2)
@@ -298,6 +314,11 @@ def _print_text(cmd: str, args: argparse.Namespace, values: dict[str, float]) ->
         print("末态压强 p2 =", _fmt(values["pressure_Pa"], "Pa"))
     elif cmd == "ideal-gas":
         print("物质的量 n =", _fmt(values["amount_mol"], "mol"))
+    elif cmd == "snell":
+        print("折射角 θ2 =", _fmt(values["angle2_deg"], "°"))
+    elif cmd == "lens":
+        print("像距 v =", _fmt(values["image_distance_m"], "m"))
+        print("放大率 m =", _fmt(values["magnification"]))
     elif args.type == "elastic":
         print("碰后 v1' =", _fmt(values["v1_after_mps"], "m/s"))
         print("碰后 v2' =", _fmt(values["v2_after_mps"], "m/s"))

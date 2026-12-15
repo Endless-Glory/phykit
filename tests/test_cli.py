@@ -114,6 +114,25 @@ def test_ideal_gas_cli_missing_argument():
         main(["ideal-gas", "--pressure", "101325"])
 
 
+def test_snell_cli(capsys):
+    assert main(["snell", "--n1", "1", "--theta", "30", "--n2", "1.5"]) == 0
+    assert "θ2 = 19.47 °" in capsys.readouterr().out
+
+
+def test_lens_cli(capsys):
+    code = main(["lens", "--f", "0.1", "--u", "0.3"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "v = 0.15 m" in out
+    assert "m = 0.5" in out
+
+
+def test_lens_cli_invalid_value(capsys):
+    # 物距等于焦距不成像，统一按参数错误处理（退出码 2）
+    assert main(["lens", "--f", "0.1", "--u", "0.1"]) == 2
+    assert "参数错误" in capsys.readouterr().err
+
+
 def _json_line(capsys):
     out = capsys.readouterr().out
     return json.loads(out)
@@ -164,6 +183,8 @@ def test_json_covers_every_subcommand(capsys):
             ["ideal-gas", "--pressure", "101325", "--volume", "0.0224", "--temperature", "273.15"],
             {"amount_mol"},
         ),
+        (["snell", "--n1", "1", "--theta", "30", "--n2", "1.5"], {"angle2_deg"}),
+        (["lens", "--f", "0.1", "--u", "0.3"], {"image_distance_m", "magnification"}),
     ]
     for argv, keys in cases:
         assert main([*argv, "--json"]) == 0

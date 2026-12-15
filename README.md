@@ -26,7 +26,7 @@ pip install -e .
 ## 用作库 / Library
 
 ```python
-from phykit import kinematics, circuits, energy, electromagnetism, magnetism, gas
+from phykit import kinematics, circuits, energy, electromagnetism, magnetism, gas, optics
 
 kinematics.displacement(v0=0, a=2.0, t=3.0)        # 9.0 m
 kinematics.projectile_range(v0=20, theta_deg=45)   # 40.82 m
@@ -37,6 +37,9 @@ magnetism.ampere_force(0.5, 2.0, 0.3)              # 0.3 N
 magnetism.faraday_emf(100, 0.02, 0.1)              # 20.0 V
 gas.ideal_gas_moles(101325, 0.0224, 273.15)        # ≈ 1.0 mol（标准状况）
 gas.boyle_pressure(1e5, 2.0, 1.0)                  # 2e5 Pa
+optics.snell_refraction_angle(1.0, 30, 1.5)        # ≈ 19.47 °（空气→玻璃）
+optics.critical_angle(1.5, 1.0)                    # ≈ 41.81 °（玻璃→空气）
+optics.lens_image_distance(0.1, 0.3)               # 0.15 m（倒立缩小实像）
 ```
 
 ## 命令行 / CLI
@@ -56,6 +59,8 @@ python -m phykit lorentz --charge 1.6e-19 --velocity 1e6 --b 0.5
 python -m phykit faraday --turns 100 --delta-flux 0.02 --delta-t 0.1
 python -m phykit boyle --p1 1e5 --v1 2 --v2 1
 python -m phykit ideal-gas --pressure 101325 --volume 0.0224 --temperature 273.15
+python -m phykit snell --n1 1 --theta 30 --n2 1.5
+python -m phykit lens --f 0.1 --u 0.3
 ```
 
 ## 可视化 / Plots
@@ -114,6 +119,7 @@ python -m phykit collision --m1 2 --v1 3 --m2 1 --v2 0 --json
 | `phykit.electromagnetism` | 库仑定律、点电荷电场强度与电势、电场力做功、电容与电容器储能 |
 | `phykit.magnetism` | 安培力、洛伦兹力、磁场中圆周运动半径与周期、磁通量、法拉第定律、切割磁感线电动势 |
 | `phykit.gas` | 玻意耳定律、查理定律、盖-吕萨克定律、理想气体状态方程、克拉珀龙方程、摄氏/开尔文换算 |
+| `phykit.optics` | 折射定律、全反射临界角与判定、介质中的光速、薄透镜成像（像距/物距/焦距/放大率）、屈光度 |
 | `phykit.plot` | v-t 图、x-t 图、斜抛轨迹、正弦图像、电容放电曲线（纯标准库 SVG） |
 
 ## 测试 / Tests

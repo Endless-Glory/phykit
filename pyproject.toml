@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phykit"
-version = "0.6.0"
-description = "高中物理常用计算工具箱：运动学、电路、能量与动量、静电场、磁场与电磁感应、气体定律、SVG 可视化（零依赖）"
+version = "0.7.0"
+description = "高中物理常用计算工具箱：运动学、电路、能量与动量、静电场、磁场与电磁感应、气体定律、几何光学、SVG 可视化（零依赖）"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
