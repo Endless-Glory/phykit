@@ -9,7 +9,7 @@
 - :mod:`phykit.magnetism`  安培力、洛伦兹力、回旋半径与周期、磁通量、法拉第定律
 - :mod:`phykit.gas`        气体实验定律、理想气体状态方程、克拉珀龙方程
 - :mod:`phykit.optics`     折射定律、全反射临界角、薄透镜成像与屈光度
-- :mod:`phykit.plot`       把物理过程画成 SVG 图（v-t、x-t、抛体轨迹、正弦图像、电容放电）
+- :mod:`phykit.plot`       把物理过程画成 SVG 图（v-t、x-t、抛体轨迹、正弦图像、电容放电、多曲线叠加）
 """
 
 from . import circuits, electromagnetism, energy, gas, kinematics, magnetism, optics, plot
@@ -26,4 +26,4 @@ __all__ = [
     "plot",
     "G",
 ]
-__version__ = "0.7.0"
+__version__ = "0.8.0"

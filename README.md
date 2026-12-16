@@ -80,6 +80,33 @@ plot.capacitor_discharge_svg(u0=10, resistance=1000, capacitance=1e-3)  # 电容
 plot.write_svg("vt.svg", plot.velocity_time_svg(0, 2, 5))
 ```
 
+### 多条曲线叠加 / Multiple curves
+
+讲题时常要把两个过程放进同一坐标系对比，用 `plot.multi_svg`（1–5 条曲线，
+坐标轴范围取所有曲线的并集，图例单独占坐标框上方的一条带，不会压到曲线上）：
+
+```python
+from phykit import plot
+
+series = [
+    ("a = 2 m/s²", [(t / 10, 2 * t / 10) for t in range(51)]),
+    ("a = 0", [(t / 10, 4.0) for t in range(51)]),
+    ("a = -1.5 m/s²", [(t / 10, 8 - 1.5 * t / 10) for t in range(51)]),
+]
+plot.write_svg(
+    "multi_vt.svg",
+    plot.multi_svg(
+        series,
+        title="同一坐标系里的三种 v-t 图",
+        x_label="t / s",
+        y_label="v / (m·s⁻¹)",
+    ),
+)
+```
+
+每条曲线写成 `(名称, 数据点)` 或 `(名称, 数据点, 颜色)`，颜色用 `#rgb` / `#rrggbb`，
+省略时按内置调色板依次取色。名称为空、数据点少于 2 个、曲线超过 5 条都会抛 `ValueError`。
+
 命令行同样可以出图：
 
 ```bash
@@ -98,6 +125,7 @@ python -m phykit plot --kind discharge --u0 10 --resistance 1000 --capacitance 0
 | --- | --- |
 | ![v-t 图](examples/vt.svg) | ![斜抛轨迹](examples/projectile.svg) |
 | ![正弦图像](examples/sine.svg) | ![电容放电](examples/rc_discharge.svg) |
+| ![多曲线叠加](examples/multi_vt.svg) | |
 
 每个子命令都支持 `--json`，输出一行合法 JSON，键名为英文并带单位后缀，数值保留原始浮点精度（文本输出仍按 4 位有效数字）：
 
@@ -120,7 +148,7 @@ python -m phykit collision --m1 2 --v1 3 --m2 1 --v2 0 --json
 | `phykit.magnetism` | 安培力、洛伦兹力、磁场中圆周运动半径与周期、磁通量、法拉第定律、切割磁感线电动势 |
 | `phykit.gas` | 玻意耳定律、查理定律、盖-吕萨克定律、理想气体状态方程、克拉珀龙方程、摄氏/开尔文换算 |
 | `phykit.optics` | 折射定律、全反射临界角与判定、介质中的光速、薄透镜成像（像距/物距/焦距/放大率）、屈光度 |
-| `phykit.plot` | v-t 图、x-t 图、斜抛轨迹、正弦图像、电容放电曲线（纯标准库 SVG） |
+| `phykit.plot` | v-t 图、x-t 图、斜抛轨迹、正弦图像、电容放电曲线、多曲线叠加与图例（纯标准库 SVG） |
 
 ## 测试 / Tests
 

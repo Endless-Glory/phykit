@@ -4,11 +4,14 @@
 用 :func:`write_svg` 存成 ``.svg`` 文件后，双击即可在浏览器里打开。
 
 坐标系：横轴向右为正，纵轴向上为正，原点 (0, 0) 一定落在图内。
+单条曲线用 :func:`velocity_time_svg` 等函数；需要把几个过程画进同一坐标系对比时用
+:func:`multi_svg`，它支持 1–5 条曲线并在坐标框上方显示图例。
 """
 
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 
 from . import kinematics
@@ -19,8 +22,15 @@ DEFAULT_WIDTH = 640
 DEFAULT_HEIGHT = 400
 #: 画布四周留白（像素）
 MARGIN = 60
+#: 单曲线图的曲线颜色
+DEFAULT_COLOR = "#1f77b4"
+#: 多曲线图依次使用的颜色
+PALETTE = ("#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd")
+#: 一张图最多叠加的曲线条数
+MAX_SERIES = 5
 
 _FONT = "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif"
+_HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
 
 
 def _fmt(value: float) -> str:
@@ -50,8 +60,33 @@ def _range_with_zero(lo: float, hi: float) -> tuple[float, float]:
     return lo - pad, hi + pad
 
 
+def _text_width(text: str) -> float:
+    """估算文本像素宽度：中日韩字符按 12px，其余按 7px。"""
+    return sum(12.0 if ord(ch) > 0x2E80 else 7.0 for ch in text)
+
+
+def _legend_rows(
+    legend: list[tuple[str, str]], plot_w: float
+) -> list[list[tuple[str, str, float]]]:
+    """把图例条目按估算宽度折行，返回每行的 (名称, 颜色, 行内 x 偏移)。"""
+    rows: list[list[tuple[str, str, float]]] = []
+    current: list[tuple[str, str, float]] = []
+    x = 0.0
+    for name, color in legend:
+        item_w = 26.0 + _text_width(name)
+        if current and x + item_w > plot_w:
+            rows.append(current)
+            current = []
+            x = 0.0
+        current.append((name, color, x))
+        x += item_w + 14.0
+    if current:
+        rows.append(current)
+    return rows
+
+
 def _render(
-    points: list[tuple[float, float]],
+    curves: list[tuple[str, list[tuple[float, float]]]],
     *,
     title: str,
     x_label: str,
@@ -59,26 +94,37 @@ def _render(
     width: int = DEFAULT_WIDTH,
     height: int = DEFAULT_HEIGHT,
     markers: list[tuple[float, float, str]] | None = None,
+    legend: list[tuple[str, str]] | None = None,
 ) -> str:
-    """把一串 (x, y) 数据点渲染成 SVG 文本。"""
-    if not points:
+    """把一组 (颜色, 数据点) 曲线渲染成 SVG 文本。
+
+    :param curves: 每条曲线为 ``(颜色, [(x, y), ...])``
+    :param legend: 图例条目 ``[(名称, 颜色), ...]``，给出时在坐标框上方留出图例带，
+        图例文字因此不会压到曲线上
+    """
+    if not curves:
         raise ValueError("没有可绘制的数据点")
 
-    xs = [p[0] for p in points]
-    ys = [p[1] for p in points]
+    xs = [p[0] for _, points in curves for p in points]
+    ys = [p[1] for _, points in curves for p in points]
     x_lo, x_hi = _range_with_zero(min(xs), max(xs))
     y_lo, y_hi = _range_with_zero(min(ys), max(ys))
 
     plot_w = width - 2 * MARGIN
-    plot_h = height - 2 * MARGIN
-    if plot_w <= 0 or plot_h <= 0:
+    if plot_w <= 0:
+        raise ValueError("画布太小，放不下坐标轴")
+
+    rows = _legend_rows(legend, plot_w) if legend else []
+    top = MARGIN + (len(rows) * 20 + 4 if rows else 0)
+    plot_h = height - top - MARGIN
+    if plot_h <= 0:
         raise ValueError("画布太小，放不下坐标轴")
 
     def sx(x: float) -> float:
         return MARGIN + (x - x_lo) / (x_hi - x_lo) * plot_w
 
     def sy(y: float) -> float:
-        return MARGIN + plot_h - (y - y_lo) / (y_hi - y_lo) * plot_h
+        return top + plot_h - (y - y_lo) / (y_hi - y_lo) * plot_h
 
     ticks = 5
     parts: list[str] = [
@@ -89,15 +135,29 @@ def _render(
         f'fill="#222">{_escape(title)}</text>',
     ]
 
+    if rows:
+        parts.append('<g class="legend" font-size="12" fill="#222">')
+        for row_index, row in enumerate(rows):
+            baseline = 48 + row_index * 20
+            for name, color, dx in row:
+                lx = MARGIN + dx
+                parts.append(
+                    f'<line x1="{lx:.2f}" y1="{baseline - 4:.2f}" '
+                    f'x2="{lx + 18:.2f}" y2="{baseline - 4:.2f}" '
+                    f'stroke="{color}" stroke-width="2.5"/>'
+                )
+                parts.append(f'<text x="{lx + 24:.2f}" y="{baseline:.2f}">{_escape(name)}</text>')
+        parts.append("</g>")
+
     for i in range(ticks + 1):
         xv = x_lo + (x_hi - x_lo) * i / ticks
         px = sx(xv)
         parts.append(
-            f'<line x1="{px:.2f}" y1="{MARGIN}" x2="{px:.2f}" y2="{MARGIN + plot_h}" '
+            f'<line x1="{px:.2f}" y1="{top}" x2="{px:.2f}" y2="{top + plot_h}" '
             f'stroke="#e6e6e6" stroke-width="1"/>'
         )
         parts.append(
-            f'<text x="{px:.2f}" y="{MARGIN + plot_h + 20}" text-anchor="middle" '
+            f'<text x="{px:.2f}" y="{top + plot_h + 20}" text-anchor="middle" '
             f'font-size="12" fill="#555">{_escape(_fmt(xv))}</text>'
         )
 
@@ -114,30 +174,31 @@ def _render(
         )
 
     parts.append(
-        f'<rect x="{MARGIN}" y="{MARGIN}" width="{plot_w}" height="{plot_h}" '
+        f'<rect x="{MARGIN}" y="{top}" width="{plot_w}" height="{plot_h}" '
         f'fill="none" stroke="#333" stroke-width="1.5"/>'
     )
     parts.append(
         f'<text x="{MARGIN + plot_w / 2:.1f}" y="{height - 14}" text-anchor="middle" '
         f'font-size="13" fill="#222">{_escape(x_label)}</text>'
     )
-    cy = MARGIN + plot_h / 2
+    cy = top + plot_h / 2
     parts.append(
         f'<text x="20" y="{cy:.1f}" text-anchor="middle" font-size="13" fill="#222" '
         f'transform="rotate(-90 20 {cy:.1f})">{_escape(y_label)}</text>'
     )
 
-    polyline = " ".join(f"{sx(x):.2f},{sy(y):.2f}" for x, y in points)
-    parts.append(
-        f'<polyline points="{polyline}" fill="none" stroke="#1f77b4" '
-        f'stroke-width="2.5" stroke-linejoin="round"/>'
-    )
+    for color, points in curves:
+        polyline = " ".join(f"{sx(x):.2f},{sy(y):.2f}" for x, y in points)
+        parts.append(
+            f'<polyline points="{polyline}" fill="none" stroke="{color}" '
+            f'stroke-width="2.5" stroke-linejoin="round"/>'
+        )
 
     for mx, my, label in markers or []:
         px, py = sx(mx), sy(my)
         parts.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="4" fill="#d62728"/>')
         ly = py - 8
-        if ly < MARGIN + 14:  # 贴近上边框时把标注挪到点的下方，避免压住标题
+        if ly < top + 14:  # 贴近上边框时把标注挪到点的下方，避免压住标题
             ly = py + 18
         parts.append(
             f'<text x="{px + 8:.2f}" y="{ly:.2f}" font-size="12" '
@@ -175,7 +236,7 @@ def velocity_time_svg(
         for i in range(samples + 1)
     ]
     return _render(
-        points,
+        [(DEFAULT_COLOR, points)],
         title=f"v-t 图：v0 = {_fmt(v0)} m/s，a = {_fmt(a)} m/s²",
         x_label="t / s",
         y_label="v / (m·s⁻¹)",
@@ -211,7 +272,7 @@ def displacement_time_svg(
         for i in range(samples + 1)
     ]
     return _render(
-        points,
+        [(DEFAULT_COLOR, points)],
         title=f"x-t 图：v0 = {_fmt(v0)} m/s，a = {_fmt(a)} m/s²",
         x_label="t / s",
         y_label="x / m",
@@ -252,7 +313,7 @@ def projectile_svg(
     peak_t = total / 2
     peak_x, peak_y = kinematics.projectile_position(v0, theta_deg, peak_t, g)
     return _render(
-        points,
+        [(DEFAULT_COLOR, points)],
         title=f"斜抛轨迹：v0 = {_fmt(v0)} m/s，θ = {_fmt(theta_deg)}°",
         x_label="x / m",
         y_label="y / m",
@@ -301,7 +362,7 @@ def sine_wave_svg(
         for i in range(samples + 1)
     ]
     return _render(
-        points,
+        [(DEFAULT_COLOR, points)],
         title=f"正弦图像：A = {_fmt(amplitude)}，f = {_fmt(frequency)} Hz，φ = {_fmt(phase_deg)}°",
         x_label="t / s",
         y_label="y",
@@ -348,13 +409,133 @@ def capacitor_discharge_svg(
         for i in range(samples + 1)
     ]
     return _render(
-        points,
+        [(DEFAULT_COLOR, points)],
         title=f"电容器放电：U0 = {_fmt(u0)} V，τ = R·C = {_fmt(tau)} s",
         x_label="t / s",
         y_label="u / V",
         width=width,
         height=height,
         markers=[(tau, u0 * math.exp(-1), f"t = τ 时 u ≈ {_fmt(u0 * math.exp(-1))} V")],
+    )
+
+
+def _normalize_series(series) -> list[tuple[str, str, list[tuple[float, float]]]]:
+    """校验并整理 :func:`multi_svg` 的输入，返回 ``[(名称, 颜色, 数据点), ...]``。
+
+    :raises ValueError: 曲线列表为空、超过 :data:`MAX_SERIES` 条、名称为空、
+        数据点少于 2 个、数据点不是有限数值、颜色不是十六进制颜色时抛出
+    """
+    try:
+        items = list(series)
+    except TypeError:
+        raise ValueError("series 必须是曲线列表") from None
+    if not items:
+        raise ValueError("至少需要 1 条曲线")
+    if len(items) > MAX_SERIES:
+        raise ValueError(f"最多支持 {MAX_SERIES} 条曲线，当前给了 {len(items)} 条")
+
+    normalized: list[tuple[str, str, list[tuple[float, float]]]] = []
+    for index, item in enumerate(items):
+        order = f"第 {index + 1} 条曲线"
+        if isinstance(item, dict):
+            name = item.get("name", "")
+            raw_points = item.get("points")
+            color = item.get("color")
+        else:
+            try:
+                fields = list(item)
+            except TypeError:
+                raise ValueError(
+                    f"{order}格式不对：应为 (名称, 数据点) 或 (名称, 数据点, 颜色)"
+                ) from None
+            if len(fields) == 2:
+                name, raw_points = fields
+                color = None
+            elif len(fields) == 3:
+                name, raw_points, color = fields
+            else:
+                raise ValueError(
+                    f"{order}格式不对：应为 (名称, 数据点) 或 (名称, 数据点, 颜色)"
+                )
+
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{order}的名称不能为空")
+        name = name.strip()
+
+        try:
+            points = [(float(x), float(y)) for x, y in raw_points]
+        except (TypeError, ValueError):
+            raise ValueError(f"曲线「{name}」的数据点必须是 (x, y) 数值对") from None
+        if len(points) < 2:
+            raise ValueError(f"曲线「{name}」至少需要 2 个数据点")
+        if not all(math.isfinite(x) and math.isfinite(y) for x, y in points):
+            raise ValueError(f"曲线「{name}」的数据点必须是有限数值")
+
+        if color is None:
+            color = PALETTE[index % len(PALETTE)]
+        elif not isinstance(color, str) or not _HEX_COLOR.fullmatch(color.strip()):
+            raise ValueError(f"曲线「{name}」的颜色需写成 #rgb 或 #rrggbb 形式")
+        else:
+            color = color.strip()
+
+        normalized.append((name, color, points))
+    return normalized
+
+
+def multi_svg(
+    series,
+    *,
+    title: str,
+    x_label: str,
+    y_label: str,
+    width: int = DEFAULT_WIDTH,
+    height: int = DEFAULT_HEIGHT,
+    markers: list[tuple[float, float, str]] | None = None,
+) -> str:
+    """把 1–5 条曲线画进同一坐标系，坐标框上方带图例。
+
+    讲题时常要对比两个过程（例如同一坐标系里两种加速度的 v-t 图、
+    两个抛射角的轨迹），单曲线函数做不到，用这个函数。
+
+    坐标轴范围取所有曲线数据的并集；图例单独占坐标框上方的一条带，
+    所以图例文字不会压到曲线上。
+
+    :param series: 曲线列表，每条写成 ``(名称, 数据点)`` 或 ``(名称, 数据点, 颜色)``，
+        也可以写成 ``{"name": ..., "points": ..., "color": ...}``。
+        名称不能为空，数据点至少 2 个 ``(x, y)`` 且必须是有限数值；
+        颜色省略时按 :data:`PALETTE` 依次取，否则需为 ``#rgb`` / ``#rrggbb``
+    :param title: 图标题
+    :param x_label: 横轴标签（含单位，例如 ``"t / s"``）
+    :param y_label: 纵轴标签（含单位，例如 ``"v / (m·s⁻¹)"``）
+    :param width: 画布宽度，单位像素
+    :param height: 画布高度，单位像素
+    :param markers: 需要标出的点 ``[(x, y, 文字), ...]``
+    :returns: SVG 文本
+    :raises ValueError: 曲线列表为空、超过 5 条、名称为空、数据点少于 2 个或格式不对时抛出
+
+    示例::
+
+        multi_svg(
+            series=[
+                ("a = 2 m/s²", [(t, 2 * t) for t in range(6)]),
+                ("a = -1 m/s²", [(t, 10 - t) for t in range(6)]),
+            ],
+            title="两种加速度的 v-t 对比",
+            x_label="t / s",
+            y_label="v / (m·s⁻¹)",
+        )
+    """
+    _check_canvas(width, height, 2)
+    normalized = _normalize_series(series)
+    return _render(
+        [(color, points) for _, color, points in normalized],
+        title=title,
+        x_label=x_label,
+        y_label=y_label,
+        width=width,
+        height=height,
+        markers=markers,
+        legend=[(name, color) for name, color, _ in normalized],
     )
 
 
