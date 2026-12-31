@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from . import circuits, electromagnetism, energy, gas, kinematics, magnetism, optics, plot
+from . import circuits, electromagnetism, energy, gas, kinematics, magnetism, optics, oscillation, plot
 
 
 def _fmt(value: float, unit: str = "") -> str:
@@ -120,6 +120,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("lens", help="薄透镜成像：像距与放大率")
     p.add_argument("--f", type=float, required=True, help="焦距 f (m)，凸透镜为正、凹透镜为负")
     p.add_argument("--u", type=float, required=True, help="物距 u (m)")
+
+    p = sub.add_parser("pendulum", help="单摆：小角度近似下的周期")
+    p.add_argument("--length", type=float, required=True, help="摆长 L (m)")
 
     p = sub.add_parser("plot", help="把物理过程画成 SVG 图")
     p.add_argument(
@@ -262,6 +265,8 @@ def _results(cmd: str, args: argparse.Namespace) -> dict[str, float]:
             "image_distance_m": optics.lens_image_distance(args.f, args.u),
             "magnification": optics.lens_magnification(args.f, args.u),
         }
+    if cmd == "pendulum":
+        return {"period_s": oscillation.pendulum_period(args.length)}
     if cmd == "collision":
         if args.type == "elastic":
             v1, v2 = energy.elastic_collision_1d(args.m1, args.v1, args.m2, args.v2)
@@ -319,6 +324,8 @@ def _print_text(cmd: str, args: argparse.Namespace, values: dict[str, float]) ->
     elif cmd == "lens":
         print("像距 v =", _fmt(values["image_distance_m"], "m"))
         print("放大率 m =", _fmt(values["magnification"]))
+    elif cmd == "pendulum":
+        print("单摆周期 T =", _fmt(values["period_s"], "s"))
     elif args.type == "elastic":
         print("碰后 v1' =", _fmt(values["v1_after_mps"], "m/s"))
         print("碰后 v2' =", _fmt(values["v2_after_mps"], "m/s"))
