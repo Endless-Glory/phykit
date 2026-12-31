@@ -133,6 +133,18 @@ def test_lens_cli_invalid_value(capsys):
     assert "参数错误" in capsys.readouterr().err
 
 
+def test_pendulum_cli(capsys):
+    assert main(["pendulum", "--length", "1"]) == 0
+    assert capsys.readouterr().out == "单摆周期 T = 2.007 s\n"
+
+
+def test_pendulum_invalid_length(capsys):
+    assert main(["pendulum", "--length", "0", "--json"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "摆长" in captured.err
+
+
 def _json_line(capsys):
     out = capsys.readouterr().out
     return json.loads(out)
@@ -185,6 +197,7 @@ def test_json_covers_every_subcommand(capsys):
         ),
         (["snell", "--n1", "1", "--theta", "30", "--n2", "1.5"], {"angle2_deg"}),
         (["lens", "--f", "0.1", "--u", "0.3"], {"image_distance_m", "magnification"}),
+        (["pendulum", "--length", "1"], {"period_s"}),
     ]
     for argv, keys in cases:
         assert main([*argv, "--json"]) == 0
